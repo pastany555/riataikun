@@ -1,0 +1,212 @@
+import React, { useState, useRef } from 'react';
+import bcrypt from 'bcryptjs';
+
+export default function RiatimeKunApp() {
+  const [isLoggedIn, setIsLoggedIn] = useState(false);
+  const [isStreaming, setIsStreaming] = useState(false);
+  const [useCamera, setUseCamera] = useState(true);
+  const [useMic, setUseMic] = useState(true);
+  const [audioURL, setAudioURL] = useState(null);
+  const [likes, setLikes] = useState(0);
+  const [followers, setFollowers] = useState([]);
+  const [viewingChannel, setViewingChannel] = useState(false);
+  const [loginAttempts, setLoginAttempts] = useState(0);
+  const [lockTime, setLockTime] = useState(null);
+  const videoRef = useRef(null);
+  const piponSound = useRef(new Audio('/sounds/pipon.mp3'));
+
+  // 仮のユーザー（パスワードはハッシュ化済み）
+  const hashedPassword = bcrypt.hashSync('water123', 10);
+  const [user, setUser] = useState({
+    id: 'mizunohito',
+    name: 'みずのひと',
+    passwordHash: hashedPassword,
+    sport: 'サッカー',
+    coins: 1200,
+  });
+
+  const [loginInput, setLoginInput] = useState({ password: '', sport: '' });
+  const [spachaMessage, setSpachaMessage] = useState('');
+  const [spachaAmount, setSpachaAmount] = useState(0);
+  const [showConfirm, setShowConfirm] = useState(false);
+  const [comments, setComments] = useState([]);
+
+  const handleLogin = () => {
+    const now = Date.now();
+    if (lockTime && now - lockTime < 60 * 60 * 1000) {
+      alert('水門が閉まってるよ〜！1時間待ってね');
+      return;
+    }
+
+    const isCorrect =
+      bcrypt.compareSync(loginInput.password, user.passwordHash) &&
+      loginInput.sport.toLowerCase() === user.sport.toLowerCase();
+
+    if (isCorrect) {
+      setIsLoggedIn(true);
+      setLoginAttempts(0);
+      setLockTime(null);
+    } else {
+      const newAttempts = loginAttempts + 1;
+      setLoginAttempts(newAttempts);
+      if (newAttempts >= 3) {
+        setLockTime(now);
+        alert('3回間違えたので、水門が1時間閉じます…');
+      } else {
+        alert('パスワードかスポーツが違うよ〜');
+      }
+    }
+  };
+
+  const startStream = async () => {
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: useCamera,
+        audio: useMic,
+      });
+      if (videoRef.current) videoRef.current.srcObject = stream;
+      setIsStreaming(true);
+    } catch {
+      alert('カメラやマイクにアクセスできなかったよ〜');
+    }
+  };
+
+  const handleAudioChange = (e) => {
+    const file = e.target.files[0];
+    if (file) setAudioURL(URL.createObjectURL(file));
+  };
+
+  const handleSpachaSubmit = (e) => {
+    e.preventDefault();
+    if (spachaAmount > 0 && spachaAmount <= 200 && user.coins >= spachaAmount) {
+      setShowConfirm(true);
+    } else {
+      alert('コインが足りないか、200コインを超えてるよ〜');
+    }
+  };
+
+  const confirmSpacha = (confirmed) => {
+    setShowConfirm(false);
+    if (confirmed) {
+      setUser({ ...user, coins: user.coins - spachaAmount });
+      setComments([
+        ...comments,
+        {
+          user: user.name,
+          message: spachaMessage,
+          amount: spachaAmount,
+          isSpacha: true,
+        },
+      ]);
+      piponSound.current.play();
+    }
+  };
+
+  const handleLike = () => setLikes(likes + 1);
+  const handleFollow = () => {
+    if (!followers.includes(user.id)) {
+      setFollowers([...followers, user.id]);
+    }
+  };
+
+  if (!isLoggedIn) {
+    return (
+      <div className="login">
+        <h2>💧 リアタイくんにログイン</h2>
+        <input
+          type="password"
+          placeholder="パスワード"
+          onChange={(e) => setLoginInput({ ...loginInput, password: e.target.value })}
+        />
+        <input
+          type="text"
+          placeholder="好きなスポーツ"
+          onChange={(e) => setLoginInput({ ...loginInput, sport: e.target.value })}
+        />
+        <button onClick={handleLogin}>ログイン</button>
+      </div>
+    );
+  }
+
+  if (viewingChannel) {
+    return (
+      <div className="channel">
+        <h2>📺 チャンネル：{user.name}</h2>
+        <p>ID: {user.id}</p>
+        <p>好きなスポーツ：{user.sport}</p>
+        <p>フォロワー：{followers.length}人</p>
+        <p>いいね：{likes}</p>
+        <button onClick={handleFollow}>➕ フォローする 💧</button>
+        <button onClick={handleLike}>💗 いいねする</button>
+        <button onClick={() => setViewingChannel(false)}>← 戻る</button>
+      </div>
+    );
+  }
+
+  return (
+    <div className="container">
+      <aside className="sidebar">
+        <h2>💧 リアタイくん</h2>
+        <p>👤 {user.name}</p>
+        <p>ID: {user.id}</p>
+        <p>🪙 {user.coins}コイン</p>
+        <button onClick={() => setViewingChannel(true)}>🔗 チャンネルへ</button>
+      </aside>
+
+      <main className="mainContent">
+        {!isStreaming ? (
+          <div className="setup">
+            <h3>ライブ準備🎤</h3>
+            <label>
+              <input type="checkbox" checked={useCamera} onChange={() => setUseCamera(!useCamera)} />
+              カメラを使う
+            </label>
+            <label>
+              <input type="checkbox" checked={useMic} onChange={() => setUseMic(!useMic)} />
+              マイクを使う
+            </label>
+            <input type="file" accept="audio/*" onChange={handleAudioChange} />
+            {audioURL && <audio src={audioURL} controls autoPlay loop />}
+            <button onClick={startStream}>ライブ開始！</button>
+          </div>
+        ) : (
+          <div className="liveArea">
+            <video ref={videoRef} autoPlay muted className="videoFeed" />
+            <form onSubmit={handleSpachaSubmit} className="spachaForm">
+              <input
+                type="text"
+                placeholder="応援コメント"
+                value={spachaMessage}
+                onChange={(e) => setSpachaMessage(e.target.value)}
+              />
+              <input
+                type="number"
+                placeholder="コイン数（最大200）"
+                value={spachaAmount}
+                onChange={(e) => setSpachaAmount(Number(e.target.value))}
+              />
+              <button type="submit">スパチャする✨</button>
+            </form>
+
+            {showConfirm && (
+              <div className="dialog">
+                <p>本当にコインを寄付しますか？<br />寄付したコインを返してもらうことはできません。</p>
+                <button onClick={() => confirmSpacha(true)}>はい</button>
+                <button onClick={() => confirmSpacha(false)}>いいえ</button>
+              </div>
+            )}
+
+            <div className="comments">
+              {comments.map((c, i) => (
+                <div key={i} className={c.isSpacha ? 'spachaComment' : 'normalComment'}>
+                  <strong>{c.user}</strong>：{c.message}
+                  {c.isSpacha && <span className="coinTag">💰 {c.amount}コイン</span>}
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+      </main>
+    </div>
+  );
+}
